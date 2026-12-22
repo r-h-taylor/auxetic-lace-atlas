@@ -50,7 +50,9 @@ from typing import Dict, List, Tuple
 import numpy as np
 
 from .parse_to_graph import LaceGraph
-from .mechanics import default_lattice_vectors, edge_geometry
+from .mechanics import (
+    ANGLE_PAIR_WEIGHT, angle_pairs, default_lattice_vectors, edge_geometry,
+)
 
 
 # =============================================================================
@@ -65,8 +67,8 @@ def _precompute_blocks(graph: LaceGraph,
     """Build per-edge cartesian stiffness blocks once. Returns a dict with
     arrays suitable for D(k) assembly across many k.
 
-    Each edge contributes a 2x2 cartesian block K_e = k_ax * nn + k_an * pp,
-    where nn = unit unit^T and pp = perp perp^T. The wrap shift R_cart =
+    Each edge contributes a 2x2 cartesian block K_e = k_ax * nn, with
+    nn = unit unit^T. Angle springs between bars are added in _D_at_k. The wrap shift R_cart =
     (wrap_col * a1) + (wrap_row * a2) carries the Bloch phase.
     """
     N = len(graph.vertices)
@@ -75,6 +77,7 @@ def _precompute_blocks(graph: LaceGraph,
     src_idx = np.zeros(n_e, dtype=int)
     dst_idx = np.zeros(n_e, dtype=int)
     R_cart = np.zeros((n_e, 2))
+    perps = np.zeros((n_e, 2))
 
     a1 = L @ np.array([graph.n_cols, 0.0])    # full row period in cartesian
     a2 = L @ np.array([0.0, graph.n_rows])    # full col period in cartesian
@@ -86,12 +89,8 @@ def _precompute_blocks(graph: LaceGraph,
             continue
         k_ax = k_per_len / length
         nn = np.outer(unit, unit)
-        block = k_ax * nn
-        if k_angular > 0.0:
-            perp = np.array([-unit[1], unit[0]])
-            pp = np.outer(perp, perp)
-            block = block + (k_angular / length) * pp
-        Kblocks[e_i] = block
+        Kblocks[e_i] = k_ax * nn
+        perps[e_i] = np.array([-unit[1], unit[0]]) / length
         src_idx[e_i] = e.src_idx
         dst_idx[e_i] = e.dst_idx
         R_cart[e_i] = e.wrap[0] * a1 + e.wrap[1] * a2
@@ -103,6 +102,9 @@ def _precompute_blocks(graph: LaceGraph,
         "src_idx": src_idx,
         "dst_idx": dst_idx,
         "R_cart": R_cart,
+        "perps": perps,
+        "k_pair": k_angular * ANGLE_PAIR_WEIGHT,
+        "pairs": np.array(angle_pairs(graph), dtype=int).reshape(-1, 4),
     }
 
 
@@ -123,6 +125,20 @@ def _D_at_k(blocks: Dict, k_vec: np.ndarray) -> np.ndarray:
         D[j:j+2, j:j+2] += Kb
         D[i:i+2, j:j+2] -= Kb * np.conj(phases[e_i])
         D[j:j+2, i:i+2] -= Kb * phases[e_i]
+    if blocks["k_pair"] > 0.0:
+        # Springs on the angle between bars. rot[e] is bar e's rotation seen
+        # from its src vertex; seen from its dst it carries the inverse phase.
+        n_e = blocks["n_e"]
+        rot = np.zeros((n_e, 2 * N), dtype=complex)
+        for c in (0, 1):
+            np.add.at(rot, (np.arange(n_e), 2 * src_idx + c),
+                      -blocks["perps"][:, c])
+            np.add.at(rot, (np.arange(n_e), 2 * dst_idx + c),
+                      blocks["perps"][:, c] * np.conj(phases))
+        a, end_a, b, end_b = blocks["pairs"].T
+        Q = (rot[a] * np.where(end_a == 1, phases[a], 1.0)[:, None]
+             - rot[b] * np.where(end_b == 1, phases[b], 1.0)[:, None])
+        D += blocks["k_pair"] * Q.conj().T @ Q
     # Hermitize against round-off
     D = 0.5 * (D + D.conj().T)
     return D

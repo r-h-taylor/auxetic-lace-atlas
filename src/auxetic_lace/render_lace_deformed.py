@@ -328,6 +328,8 @@ def render_deformed_lace_swatch(ax, graph: LaceGraph,
         "swatch_strain_x": swatch_strain_x,
         "swatch_strain_y": swatch_strain_y,
         "nu_apparent_swatch": nu_apparent,
+        "strain_along": float(eps_x_p),
+        "strain_across": float(eps_y_p),
     }
 
 
@@ -353,9 +355,8 @@ def render_ground_deformed(graph: LaceGraph,
                  f'ν$_{{min}}$ = {info["nu_min"]:+.3f} at θ = '
                  f'{info["theta_aux_deg"]:.0f}°, '
                  f'ν$_{{max}}$ = {info["nu_max"]:+.3f}\n'
-                 f'swatch envelope: width Δ = {info["swatch_strain_x"]:+.1%}, '
-                 f'height Δ = {info["swatch_strain_y"]:+.1%}, '
-                 f'apparent ν = {info["nu_apparent_swatch"]:+.2f}',
+                 f'strain: {info["strain_along"]:+.1%} along the pull, '
+                 f'{info["strain_across"]:+.1%} across it',
                  fontsize=10, y=0.98)
 
     out_dir = os.path.dirname(output_path)

@@ -7,7 +7,7 @@ Periodic bar-and-pin mechanical homogenization for TesseLace ground graphs.
 For each LaceGraph (parsed from a TesseLace .txt template), we treat:
   - Vertices = pin joints (free to translate, no moments)
   - Edges    = linear axial springs of natural length |dst - src|
-               (no bending stiffness)
+  - Joints   = optional springs on the angles between bars (k_angular)
   - Periodic = wrap vectors in the LaceGraph encode toroidal connectivity
 
 We solve four periodic-boundary problems to extract the 2D effective
@@ -129,108 +129,88 @@ def edge_geometry(graph: LaceGraph, edge_idx: int,
     return delta, length, unit
 
 
+# A square cloth has four pairs of perpendicular bar-ends per vertex, each of
+# which changes by the shear angle. Dividing by 8 gives it C66 = k_angular / 2,
+# the same shear stiffness as the beam model at k_angular = 1 / AR**2.
+ANGLE_PAIR_WEIGHT = 1.0 / 8.0
+
+
+def angle_pairs(graph: LaceGraph) -> List[Tuple[int, int, int, int]]:
+    """Every pair of bar-ends meeting at a vertex, as (edge_a, end_a, edge_b,
+    end_b). end = 0 where the vertex is the edge's src, 1 where it is its dst."""
+    ends: List[List[Tuple[int, int]]] = [[] for _ in graph.vertices]
+    for i, e in enumerate(graph.edges):
+        ends[e.src_idx].append((i, 0))
+        ends[e.dst_idx].append((i, 1))
+    return [(a[0], a[1], b[0], b[1]) for lst in ends
+            for m, a in enumerate(lst) for b in lst[m + 1:]]
+
+
 def assemble_stiffness(graph: LaceGraph,
                        L: np.ndarray = None,
                        k_per_unit_length: float = 1.0,
                        k_angular: float = 0.0,
+                       angular_model: str = "angle",
                        ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
-    """Assemble the periodic stiffness matrix and the strain-coupling
-    matrix.
+    """Assemble the periodic stiffness matrix and the strain-coupling matrix.
 
-    Degrees of freedom: 2N where N is the number of vertices in the unit
-    cell (each vertex contributes ux, uy). The DOF vector u stacks them
-    in vertex order.
+    Degrees of freedom: 2N, with N the number of vertices in the unit cell.
 
-    Two stiffness contributions:
+    1. AXIAL (always present): a bar of length l is a spring of stiffness
+       k_per_unit_length / l acting on its elongation
+           unit . [u(dst) + epsilon . wrap_shift - u(src)].
 
-    1. AXIAL (always present): each edge from src to dst is a linear axial
-       spring with stiffness k = k_per_unit_length / length, contributing
-       a standard truss element to K. The bond elongation under macro
-       strain epsilon plus internal perturbation u is:
-           e_axial = unit . [u(dst) + epsilon . wrap_shift - u(src)]
-       The energy is (1/2) k e_axial^2.
+    2. ANGULAR (k_angular > 0): for every pair of bars a, b meeting at a
+       vertex, a spring on the change of the angle between them,
+           U = (k_angular * ANGLE_PAIR_WEIGHT / 2) * (phi_a - phi_b)**2,
+       where phi is a bar's infinitesimal rotation. Turning the whole net
+       costs nothing, as it must.
 
-    2. ANGULAR (optional, controlled by k_angular): for each vertex we
-       penalize deviations of every bond direction from its rest direction
-       by a quadratic spring on the perpendicular displacement. This is
-       a simplified beam-bending regularization that breaks pin-jointed
-       mechanism modes without committing to a full beam-element model.
+    angular_model="bar" gives the form used before December 2026: each bar's
+    own rotation is penalised against fixed axes,
+    U = (k_angular * l / 2) * phi**2. That is not invariant under a rotation
+    of the net. It is kept only to reproduce old values.
 
-       For each bar at vertex v with rest unit vector u_hat, the
-       perpendicular component of the relative displacement is
-           e_perp = u_perp_hat . [u(other_end) - u(v)]
-       and we add (1/2) k_angular * e_perp^2 / length to the energy.
-       This is identical in form to the axial term but with the
-       perpendicular unit vector and a separate stiffness scale.
-
-    Setting k_angular = 0 reproduces pure pin-jointed behavior. Setting
-    k_angular > 0 gives a regularized framework with finite stiffness
-    in all macroscopic strain modes, suitable for extracting Poisson
-    ratios that reflect the geometric mechanism + bending response.
+    k_angular = 0 is pure pin-jointed behaviour.
 
     Returns (K, G, H, A) where A is the cell area.
     """
+    if angular_model not in ("angle", "bar"):
+        raise ValueError("angular_model must be 'angle' or 'bar'")
     if L is None:
         L = default_lattice_vectors()
 
     N = len(graph.vertices)
-    K = np.zeros((2 * N, 2 * N))
-    G = np.zeros((2 * N, 3))     # u-eps coupling, eps in Voigt [exx, eyy, 2exy]
-    H = np.zeros((3, 3))         # eps-eps quadratic
     A = cell_area(graph, L)
-
-    for e_idx in range(len(graph.edges)):
-        e = graph.edges[e_idx]
-        delta, length, unit = edge_geometry(graph, e_idx, L)
+    n_e = len(graph.edges)
+    # Rows over [u (2N), exx, eyy, 2exy]: elongation and rotation of each bar.
+    stretch = np.zeros((n_e, 2 * N + 3))
+    rotation = np.zeros((n_e, 2 * N + 3))
+    lengths = np.zeros(n_e)
+    for i, e in enumerate(graph.edges):
+        _delta, length, unit = edge_geometry(graph, i, L)
+        lengths[i] = length
         if length < 1e-12:
             continue
-        k_ax = k_per_unit_length / length
+        wx, wy = L @ np.array([e.wrap[0] * graph.n_cols,
+                               e.wrap[1] * graph.n_rows], dtype=float)
+        B_eps = np.array([[wx, 0.0, 0.5 * wy], [0.0, wy, 0.5 * wx]])
+        perp = np.array([-unit[1], unit[0]])
+        for row, d in ((stretch[i], unit), (rotation[i], perp / length)):
+            row[2 * e.src_idx:2 * e.src_idx + 2] -= d
+            row[2 * e.dst_idx:2 * e.dst_idx + 2] += d
+            row[2 * N:] = d @ B_eps
 
-        # Wrap shift in cartesian coordinates
-        wrap_shift = L @ np.array([e.wrap[0] * graph.n_cols,
-                                    e.wrap[1] * graph.n_rows], dtype=float)
-        wx, wy = wrap_shift[0], wrap_shift[1]
-
-        # Voigt strain-to-displacement coupling for the wrap shift:
-        # epsilon . wrap = [exx*wx + exy*wy, eyy*wy + exy*wx]
-        # = B_eps . eps_voigt (eps_voigt = [exx, eyy, 2exy])
-        B_eps = np.array([
-            [wx, 0.0, 0.5 * wy],
-            [0.0, wy, 0.5 * wx],
-        ])
-
-        i_src = 2 * e.src_idx
-        i_dst = 2 * e.dst_idx
-
-        # ----- Axial contribution -----
-        # bond elongation = unit . (u_dst - u_src + eps . wrap)
-        nn = np.outer(unit, unit)
-        K[i_src:i_src+2, i_src:i_src+2] += k_ax * nn
-        K[i_dst:i_dst+2, i_dst:i_dst+2] += k_ax * nn
-        K[i_src:i_src+2, i_dst:i_dst+2] -= k_ax * nn
-        K[i_dst:i_dst+2, i_src:i_src+2] -= k_ax * nn
-        unit_dot_B = unit @ B_eps
-        G[i_src:i_src+2, :] -= k_ax * np.outer(unit, unit_dot_B)
-        G[i_dst:i_dst+2, :] += k_ax * np.outer(unit, unit_dot_B)
-        H += k_ax * np.outer(unit_dot_B, unit_dot_B)
-
-        # ----- Angular (bending) contribution -----
-        if k_angular > 0:
-            k_an = k_angular / length
-            # Perpendicular unit vector (rotate unit by 90 degrees CCW)
-            perp = np.array([-unit[1], unit[0]])
-            # Same form as axial but with perp instead of unit
-            pp = np.outer(perp, perp)
-            K[i_src:i_src+2, i_src:i_src+2] += k_an * pp
-            K[i_dst:i_dst+2, i_dst:i_dst+2] += k_an * pp
-            K[i_src:i_src+2, i_dst:i_dst+2] -= k_an * pp
-            K[i_dst:i_dst+2, i_src:i_src+2] -= k_an * pp
-            perp_dot_B = perp @ B_eps
-            G[i_src:i_src+2, :] -= k_an * np.outer(perp, perp_dot_B)
-            G[i_dst:i_dst+2, :] += k_an * np.outer(perp, perp_dot_B)
-            H += k_an * np.outer(perp_dot_B, perp_dot_B)
-
-    return K, G, H, A
+    ok = lengths > 1e-12
+    M = (stretch[ok].T * (k_per_unit_length / lengths[ok])) @ stretch[ok]
+    if k_angular > 0:
+        if angular_model == "bar":
+            M += (rotation[ok].T * (k_angular * lengths[ok])) @ rotation[ok]
+        else:
+            pairs = angle_pairs(graph)
+            D = np.array([rotation[a] - rotation[b] for a, _, b, _ in pairs])
+            M += k_angular * ANGLE_PAIR_WEIGHT * D.T @ D
+    return M[:2 * N, :2 * N], M[:2 * N, 2 * N:], M[2 * N:, 2 * N:], A
 
 
 # -----------------------------------------------------------------------
@@ -256,6 +236,7 @@ def homogenize(graph: LaceGraph,
                L: np.ndarray = None,
                k_per_unit_length: float = 1.0,
                k_angular: float = 0.0,
+               angular_model: str = "angle",
                ) -> Dict:
     """Compute the homogenized 2D elastic tensor for a periodic ground.
 
@@ -266,8 +247,8 @@ def homogenize(graph: LaceGraph,
     k_angular         : bending/angular stiffness scale. With k_angular = 0
                         we have a pure pin-jointed bar framework, which
                         for most lace grounds is mechanism-floppy.
-                        With k_angular > 0 we add a perpendicular spring
-                        at each bond that breaks mechanism modes and
+                        With k_angular > 0 we add springs on the angles
+                        between bars, which break mechanism modes and
                         gives a finite stiffness in all macroscopic
                         strain directions. A typical regularization
                         choice is k_angular = 0.01 * k_per_unit_length,
@@ -283,7 +264,8 @@ def homogenize(graph: LaceGraph,
             C_eff = (H + G^T u^*) / A
                   = (H - G^T K^{-1} G) / A
     """
-    K, G, H, A = assemble_stiffness(graph, L, k_per_unit_length, k_angular)
+    K, G, H, A = assemble_stiffness(graph, L, k_per_unit_length, k_angular,
+                                    angular_model)
     K_red, G_red, kept = fix_translation(K, G)
 
     rank = np.linalg.matrix_rank(K_red, tol=1e-9)

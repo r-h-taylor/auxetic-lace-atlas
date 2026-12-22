@@ -141,9 +141,10 @@ def classify(nu_min: float, nu_max: float) -> str:
     """Standard auxetic classification."""
     if not np.isfinite(nu_min) or not np.isfinite(nu_max):
         return "fully_floppy"
-    if nu_max < 0:
+    # Tolerance: a value of -1e-15 is rounding error, not auxetic behaviour.
+    if nu_max < -1e-9:
         return "homogeneously_auxetic"
-    if nu_min < 0:
+    if nu_min < -1e-9:
         return "directionally_auxetic"
     return "non_auxetic"
 
@@ -293,6 +294,7 @@ def compute_beam_for_ground(graph: LaceGraph,
 def build_ground_record(graph: LaceGraph, name: str, family: str,
                           theta_grid: List[float] = None,
                           thumbnail_dir: Optional[str] = None,
+                          source: str = "irvine",
                           ) -> Dict[str, Any]:
     """Build the full atlas record for one ground.
 
@@ -350,10 +352,10 @@ def build_ground_record(graph: LaceGraph, name: str, family: str,
     record.update(both_canonical(record))
 
     # Manufacturability properties + provenance metadata
-    record["manufacturability"] = manufacturability_block(record, source="irvine")
+    record["manufacturability"] = manufacturability_block(record, source=source)
     record["provenance"] = provenance_block(
-        source="irvine",
-        irvine_label=f"{record['family']}/{record['name']}",
+        source=source,
+        irvine_label=(f"{record['family']}/{record['name']}" if source == "irvine" else None),
     )
 
     return record

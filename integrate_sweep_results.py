@@ -6,7 +6,9 @@ Integrate bobbin lace sweep results into atlas.json.
 
 Pipeline:
   1. Walk sweep output (each seed dir with graph.json is a success).
-  2. Reconstruct each as a LaceGraph and compute its graph_canonical.
+  2. Reconstruct each as a LaceGraph and compute its lace_canonical
+     (the physical lace; grounds that share only the abstract graph can
+     have different Poisson's ratios, so they are kept).
   3. Multi-stage dedup against the existing atlas:
        - vs Irvine grounds (321)
        - vs existing Taylor grounds (39, from the original sweep)
@@ -49,7 +51,7 @@ from typing import Dict, List, Tuple, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 from auxetic_lace.parse_to_graph import LaceGraph, Edge   # noqa: E402
-from auxetic_lace.canonicalize import both_canonical, graph_canonical  # noqa: E402
+from auxetic_lace.canonicalize import both_canonical, lace_canonical  # noqa: E402
 from auxetic_lace.compute_family import family_label             # noqa: E402
 from auxetic_lace.build_atlas import build_ground_record         # noqa: E402
 from auxetic_lace.manufacturability import (                      # noqa: E402
@@ -160,32 +162,28 @@ def reconstruct_lacegraph_from_atlas(g_record: dict) -> LaceGraph:
 
 
 def build_existing_canonicals(atlas: dict) -> Tuple[Dict[str, dict], int, int]:
-    """Map graph_canonical -> ground record for every ground in atlas.
+    """Map lace_canonical -> ground record for every ground in atlas.
 
     Returns (canon_to_ground, n_from_stored, n_recomputed).
 
-    We use the stored `graph_canonical` field if present (computed by
-    build_atlas at build time). If absent, we compute it on the fly.
+    Always recomputed: stored values may predate canonicalize.py v2, and
+    old and new hashes never match.
     """
     canon_to_ground = {}
     n_stored = 0
     n_recomputed = 0
     n_errors = 0
     for g in atlas["grounds"]:
-        canon = g.get("graph_canonical")
-        if canon:
-            n_stored += 1
-        else:
-            try:
-                graph = reconstruct_lacegraph_from_atlas(g)
-                canon = graph_canonical(lacegraph_to_canonical_dict(graph))
-                n_recomputed += 1
-            except Exception as e:
-                print(f"  WARN: couldn't compute canonical for "
-                      f"{g.get('name', '?')}: {e}", file=sys.stderr)
-                n_errors += 1
-                continue
-        canon_to_ground[canon] = g
+        try:
+            graph = reconstruct_lacegraph_from_atlas(g)
+            canon = lace_canonical(lacegraph_to_canonical_dict(graph))
+            n_recomputed += 1
+        except Exception as e:
+            print(f"  WARN: couldn't compute canonical for "
+                  f"{g.get('name', '?')}: {e}", file=sys.stderr)
+            n_errors += 1
+            continue
+        canon_to_ground.setdefault(canon, g)
     if n_errors:
         print(f"  {n_errors} atlas grounds errored on canonical computation",
               file=sys.stderr)
@@ -355,7 +353,7 @@ def main():
     for seed_dir, graph_dict in successes:
         try:
             graph = reconstruct_lacegraph_from_sweep(graph_dict)
-            canon = graph_canonical(lacegraph_to_canonical_dict(graph))
+            canon = lace_canonical(lacegraph_to_canonical_dict(graph))
             sweep_records.append({
                 "seed_dir": seed_dir, "graph": graph, "canon": canon,
             })

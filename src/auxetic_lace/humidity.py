@@ -217,7 +217,13 @@ def humidity_features(graph: LaceGraph,
     if L is None:
         L = default_lattice_vectors()
 
-    K, G, H, A = assemble_stiffness(graph, L, k_per_unit_length, k_angular)
+    # NOTE: this probe imposes the same rotation on every strut. That is a rigid
+    # rotation, and it only gives a response because angular_model="bar" ties
+    # struts to fixed axes. With angle springs it vanishes identically. The old
+    # form is kept so that published values do not change silently; the
+    # physical model needs revisiting.
+    K, G, H, A = assemble_stiffness(graph, L, k_per_unit_length, k_angular,
+                                    angular_model="bar")
     K_red, G_red, kept = fix_translation(K, G)
 
     # Mode 1: isotropic perpendicular swelling (every strut swells perp by 1)

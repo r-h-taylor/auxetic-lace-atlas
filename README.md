@@ -7,13 +7,13 @@ periodic graph, analyzed for direction-dependent mechanical response
 phonon dispersion, humidity response, and a classification of auxetic
 behavior under both spring-network and Euler-Bernoulli beam frameworks.
 
-The current catalog contains **406 grounds** spanning 23 face-set
+The current catalog contains **704 grounds** spanning 23 face-set
 families, drawn from:
 
 - **Irvine (2016)** — 321 bobbin lace ground patterns from the public
   [TesseLace catalog](https://dspace.library.uvic.ca/items/867c403c-4f45-4c54-89d1-1c8d138dfe92)
-- **Taylor (2026)** — 85 additional grounds from a constructive bobbin
-  lace generator
+- **Taylor (2026)** — 383 additional grounds from a constructive bobbin
+  lace generator and an exhaustive search of full 2×2 and 3×3 cells
 
 The catalog is under active development; additional generation methods
 (medial-of-tiling, thread-flow construction) are being explored, and

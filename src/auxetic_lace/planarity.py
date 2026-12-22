@@ -185,61 +185,95 @@ def _vertex_endpoint_set(ground: dict) -> set:
 # The planarity checker
 # ---------------------------------------------------------------------------
 
-def is_planar(ground: dict) -> bool:
-    """Test whether the ground is planar in the cell-coordinate embedding.
 
-    For each edge, build its polyline-segment list:
-      - If the edge has a 'polyline' field with >= 2 points, use those segments
-        directly (in extended cell coords).
-      - Otherwise, fall back to a single straight segment from src to dst+wrap.
-
-    Then test all pairs of segments (across all edges) for off-pin (interior)
-    intersection. Off-pin means the intersection is strictly interior to both
-    segments (not at a shared endpoint).
-
-    Returns True if no off-pin intersections found.
-    """
-    n_cols = ground["n_cols"]
-    n_rows = ground["n_rows"]
-    vertices = ground["vertices"]
-
-    segments = []
-    for ei, e in enumerate(ground["edges"]):
-        polyline = e.get("polyline")
-        if polyline and len(polyline) >= 2:
-            for si in range(len(polyline) - 1):
-                p1 = tuple(polyline[si])
-                p2 = tuple(polyline[si + 1])
-                segments.append((p1, p2, ei, si))
-        else:
-            src = vertices[e["src"]]
-            dst = vertices[e["dst"]]
-            wrap = e["wrap"]
-            p1 = (src[0], src[1])
-            p2 = (dst[0] + wrap[0] * n_cols, dst[1] + wrap[1] * n_rows)
-            segments.append((p1, p2, ei, 0))
-
-    for i in range(len(segments)):
-        p1, p2, ei1, si1 = segments[i]
-        for j in range(i + 1, len(segments)):
-            p3, p4, ei2, si2 = segments[j]
-            if _segments_cross_off_pin(p1, p2, p3, p4):
-                return False
-    return True
+def _intersection_point(a, b, c, d):
+    """Intersection point of two crossing segments. Assumes they cross."""
+    denom = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0])
+    if abs(denom) < EPS:
+        return None
+    t = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / denom
+    return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))
 
 
-def _orient(a, b, c):
-    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-
-
-def _segments_cross_off_pin(p1, p2, p3, p4):
-    """True iff the segments (p1,p2) and (p3,p4) cross at a point strictly
-    interior to both segments."""
+def _segments_cross_off_pin(p1, p2, p3, p4) -> bool:
+    """True iff segments (p1,p2) and (p3,p4) cross strictly interior to both."""
     o1 = _orient(p1, p2, p3)
     o2 = _orient(p1, p2, p4)
     o3 = _orient(p3, p4, p1)
     o4 = _orient(p3, p4, p2)
-    if ((o1 > 0 and o2 < 0) or (o1 < 0 and o2 > 0)) and \
-       ((o3 > 0 and o4 < 0) or (o3 < 0 and o4 > 0)):
-        return True
-    return False
+    return (((o1 > EPS and o2 < -EPS) or (o1 < -EPS and o2 > EPS))
+            and ((o3 > EPS and o4 < -EPS) or (o3 < -EPS and o4 > EPS)))
+
+
+def _max_wrap_extent(ground: dict) -> int:
+    """Largest absolute wrap component over all edges (min 1)."""
+    m = 1
+    for e in ground["edges"]:
+        w = e["wrap"]
+        m = max(m, abs(w[0]), abs(w[1]))
+    return m
+
+
+def is_planar(ground: dict, tile_extent: int = None) -> bool:
+    """Test planarity in the PERIODIC (toroidal) embedding.
+
+    Tiles the unit cell into a (2R+1)x(2R+1) patch (R = max wrap magnitude by
+    default) and tests all segment pairs for off-pin crossings across the
+    patch. A crossing exactly on a pin (a tiled vertex) is a legitimate
+    junction, not a violation. Only pairs with >=1 segment from the central
+    cell are tested to avoid duplicate detection.
+    """
+    n_cols = ground["n_cols"]
+    n_rows = ground["n_rows"]
+    vertices = ground["vertices"]
+    edges = ground["edges"]
+
+    R = tile_extent if tile_extent is not None else _max_wrap_extent(ground)
+
+    pins = set()
+    for v in vertices:
+        for ox in range(-R, R + 1):
+            for oy in range(-R, R + 1):
+                pins.add((_round(v[0] + ox * n_cols),
+                          _round(v[1] + oy * n_rows)))
+
+    segments = []
+    for ox in range(-R, R + 1):
+        for oy in range(-R, R + 1):
+            dx = ox * n_cols
+            dy = oy * n_rows
+            for ei, e in enumerate(edges):
+                polyline = e.get("polyline")
+                if polyline and len(polyline) >= 2:
+                    for si in range(len(polyline) - 1):
+                        p1 = (polyline[si][0] + dx, polyline[si][1] + dy)
+                        p2 = (polyline[si + 1][0] + dx, polyline[si + 1][1] + dy)
+                        segments.append((p1, p2, ei, si, ox, oy))
+                else:
+                    src = vertices[e["src"]]
+                    dst = vertices[e["dst"]]
+                    wrap = e["wrap"]
+                    p1 = (src[0] + dx, src[1] + dy)
+                    p2 = (dst[0] + wrap[0] * n_cols + dx,
+                          dst[1] + wrap[1] * n_rows + dy)
+                    segments.append((p1, p2, ei, 0, ox, oy))
+
+    n_segs = len(segments)
+    for i in range(n_segs):
+        s1 = segments[i]
+        if (s1[4], s1[5]) != (0, 0):
+            continue
+        for j in range(n_segs):
+            if i == j:
+                continue
+            s2 = segments[j]
+            if s1[2] == s2[2] and s1[3] == s2[3]:
+                continue
+            if _segments_cross_off_pin(s1[0], s1[1], s2[0], s2[1]):
+                pt = _intersection_point(s1[0], s1[1], s2[0], s2[1])
+                if pt is None:
+                    continue
+                key = (_round(pt[0]), _round(pt[1]))
+                if key not in pins:
+                    return False
+    return True

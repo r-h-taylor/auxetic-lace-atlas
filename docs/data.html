@@ -81,8 +81,9 @@ for g in atlas['grounds']:
         <tr><td><code>edges</code></td><td>list[dict]</td><td>Edge list: <code>{src, dst, wrap: [dx,dy]}</code></td></tr>
         <tr><td><code>lattice</code></td><td>list[[x,y]]</td><td>2×2 cartesian lattice basis vectors</td></tr>
         <tr><td><code>thumbnails</code></td><td>dict</td><td>Paths to lace, thread, deformed, dispersion PNG previews</td></tr>
-        <tr><td><code>graph_canonical</code></td><td><code>str</code></td><td>SHA-256 hex hash of the wrap-labeled quotient graph's nauty certificate. Two grounds with the same value share an abstract topology (same combinatorial graph, possibly different geometric embedding).</td></tr>
-        <tr><td><code>lace_canonical</code></td><td><code>str</code></td><td>SHA-256 hex hash combining graph topology and embedding geometry. Two grounds with the same value are physically identical lattices. Every ground in the current catalog has a unique value.</td></tr>
+        <tr><td><code>graph_canonical</code></td><td><code>str</code></td><td>SHA-256 hex hash of the abstract periodic graph. Two grounds with the same value share a topology, possibly with different geometric embeddings (and so different mechanics).</td></tr>
+        <tr><td><code>lace_canonical</code></td><td><code>str</code></td><td>SHA-256 hex hash of the physical lace, thread directions included. Two grounds with the same value are the same lace up to translation, rotation, reflection and choice of unit cell. Some entries in the current catalog share a value.</td></tr>
+        <tr><td><code>net_canonical</code></td><td><code>str</code></td><td>As <code>lace_canonical</code>, ignoring thread direction. Two grounds with the same value have identical spring and beam mechanics.</td></tr>
       </tbody>
     </table>
 
@@ -108,7 +109,7 @@ for g in atlas['grounds']:
     <table class="data-dict">
       <thead><tr><th>Field</th><th>Type</th><th>Meaning</th></tr></thead>
       <tbody>
-        <tr><td><code>source</code></td><td>str</td><td>Origin: <code>"irvine"</code> for grounds from Irvine's TesseLace catalog; <code>"enumerated_NxM"</code> for grounds discovered by the enumerator at cell size N&times;M; or other strings for future sources.</td></tr>
+        <tr><td><code>source</code></td><td>str</td><td>Origin: <code>"irvine"</code> for grounds from Irvine's TesseLace catalog; <code>"taylor"</code> or <code>"taylor_*"</code> for grounds generated in this project (constructive generator, enumerator or exhaustive sweep).</td></tr>
         <tr><td><code>irvine_label</code></td><td>str | null</td><td>Original family/name in Irvine's catalog (e.g. <code>"3_6/2x4_86"</code>) for cross-reference. <code>null</code> for non-Irvine grounds.</td></tr>
         <tr><td><code>enumerator_run</code></td><td>str | null</td><td>Identifier of the enumerator run that produced this ground. <code>null</code> for non-enumerated grounds.</td></tr>
       </tbody>
@@ -123,7 +124,7 @@ for g in atlas['grounds']:
        at each vertex that penalizes changes in the angle between rods
        meeting there:</p>
     <p style="margin-left: 1.5rem;">
-      <code>U<sub>angular</sub> = (k<sub>ang</sub> / 2) &Sigma; (&theta;<sub>ij</sub> &minus; &theta;<sub>ij</sub><sup>(0)</sup>)<sup>2</sup></code>
+      <code>U<sub>angular</sub> = (k<sub>ang</sub> / 16) &Sigma; (&theta;<sub>ij</sub> &minus; &theta;<sub>ij</sub><sup>(0)</sup>)<sup>2</sup></code>
     </p>
     <p>The angular term lifts mechanism-mode eigenvalues away from zero so
        the stiffness matrix is invertible. Mechanism modes are kinematic
@@ -132,9 +133,13 @@ for g in atlas['grounds']:
        <code>k<sub>ang</sub></code> over <code>spring_k_ang_grid</code>
        (with axial stiffness fixed at 1) to characterize the sensitivity of
        the elastic response to this regularization. The default reported value
-       is <code>k<sub>ang</sub> = 0.01</code>, where angular stiffness is 1%
-       of axial: mechanism modes remain soft but the calculation is
-       well-conditioned.</p>
+       is <code>k<sub>ang</sub> = 0.01</code>. The sum runs over all pairs of
+       rods at each vertex, and the factor 1/16 gives a square cloth the same
+       shear stiffness as the beam model at aspect ratio
+       1/&radic;<span></span>k<sub>ang</sub>, here 10.</p>
+    <p>Values computed before December 2026 used a different term, which
+       penalized each rod's rotation against fixed axes. Where available they
+       are kept in <code>g['spring']['legacy_bar_rotation']</code>.</p>
     <p>The spring model is distinct from the <em>beam model</em> below:
        spring uses pin joints with adjustable angular regularization, beam
        uses rigid Euler-Bernoulli joints with bending stiffness set by the

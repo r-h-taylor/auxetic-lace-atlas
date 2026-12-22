@@ -140,9 +140,8 @@ def deformed_positions(graph: LaceGraph, eps_voigt: np.ndarray,
                        ) -> np.ndarray:
     """Compute deformed vertex positions under macroscopic strain eps_voigt
     (3-vector, [exx, eyy, 2*exy]). Returns an (N, 2) array of cartesian
-    positions for the unit cell (no tiling). The macroscopic strain is
-    applied as an affine deformation, plus the equilibrium periodic
-    perturbation u^* solved from the homogenization.
+    positions for the unit cell (no tiling). Tiles are placed with the
+    strained cell vectors (I + eps) @ cell; vertex 0 stays put.
     """
     if L is None:
         L = default_lattice_vectors()
@@ -162,17 +161,13 @@ def deformed_positions(graph: LaceGraph, eps_voigt: np.ndarray,
     u_full[2:] = u_red
     u_full = u_full.reshape((N, 2))
 
-    # Affine displacement at each vertex: epsilon . p
-    # epsilon_2x2 = [[exx, exy], [exy, eyy]]
-    exx, eyy, gxy = eps_voigt
-    exy = gxy / 2.0
-    epsilon_mat = np.array([[exx, exy], [exy, eyy]])
-
+    # u_full is already each vertex's whole displacement inside the cell: the
+    # macroscopic strain enters K u = -G eps only through the shift between
+    # tiles. Adding epsilon . p here as well would count it twice.
     deformed = []
     for i, v in enumerate(graph.vertices):
         p_rest = L @ np.array([v[0], v[1]], dtype=float)
-        affine = epsilon_mat @ p_rest
-        new_p = p_rest + affine + u_full[i]
+        new_p = p_rest + u_full[i]
         deformed.append(new_p)
     return np.array(deformed)
 
