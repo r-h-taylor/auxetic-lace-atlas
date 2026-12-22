@@ -32,8 +32,8 @@
     <div class="scatter-header">
       <button class="scatter-arrow" id="scatter-prev" type="button" aria-label="Previous scatter view">&lsaquo;</button>
       <div class="scatter-titlebar">
-        <h2 id="atlas-scatter-title">Mechanical vs. humidity response</h2>
-        <span id="atlas-scatter-indicator" class="muted">1 / 2</span>
+        <h2 id="atlas-scatter-title">Auxeticity vs. stiffness</h2>
+        <span id="atlas-scatter-indicator" class="muted">1 / 6</span>
       </div>
       <button class="scatter-arrow" id="scatter-next" type="button" aria-label="Next scatter view">&rsaquo;</button>
     </div>
@@ -134,7 +134,7 @@ function thumbPaths(s) {
 
 
 let CURRENT_SCATTER_VIEW = 0;
-const SCATTER_VIEWS = ['humidity', 'stiffness', 'complexity', 'meanaux', 'directionality', 'thermal'];
+const SCATTER_VIEWS = ['stiffness', 'complexity', 'meanaux', 'directionality', 'thermal', 'humidity'];
 
 function renderCurrentScatter() {
   const view = SCATTER_VIEWS[CURRENT_SCATTER_VIEW];
@@ -183,7 +183,7 @@ function updateScatterCarouselUi() {
     if (titleEl) titleEl.textContent = `Mean auxeticness vs. stiffness (${n} grounds, beam, AR=10)`;
     if (captionEl) captionEl.textContent = 'Each point is one ground. x = mean ν over all loading angles '
       + '(captures direction-averaged auxeticness, not just peak); '
-      + 'y = mean stiffness E_mean on a log axis. Compared to view 2, '
+      + 'y = mean stiffness E_mean on a log axis. Compared to the stiffness view, '
       + 'directionally-auxetic grounds shift right (their positive-ν '
       + 'angles cancel some of the negative).';
   } else if (view === 'complexity') {
@@ -198,7 +198,7 @@ function updateScatterCarouselUi() {
     if (captionEl) captionEl.textContent = 'Each point is one ground. x = peak auxeticness (ν_min); '
       + 'y = mean stiffness E_mean on a log axis. The lower-left region '
       + '(strongly auxetic, low stiffness) is the soft-mechanism corner; '
-      + 'lower-right means stiff and non-auxetic.';
+      + 'upper-right means stiff and non-auxetic.';
   } else {
     if (titleEl) titleEl.textContent = `Mechanical vs. humidity response (${n} grounds)`;
     if (captionEl) captionEl.textContent = 'Each point is one ground. Hover for details, click to open. Auxetic '
@@ -975,8 +975,9 @@ function renderStiffnessScatter() {
   }
 
   // Legend (mirror the humidity scatter's legend structure)
-  const lx = M.left + innerW - 130;
-  const ly = M.top + 10;
+  // Lower left is the only area of this plot without points.
+  const lx = M.left + 28;
+  const ly = M.top + innerH * 0.62;
   const legendData = [
     ['hom', 'homogeneous'],
     ['dir', 'directional'],
