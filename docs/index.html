@@ -5,6 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Periodic Graph Metamaterials Atlas</title>
 <link rel="stylesheet" href="style.css">
+<style>
+  .overview-text { max-width: 80ch; }
+  .overview-scroll { overflow-x: auto; }
+  .overview-table { width: auto !important; }
+  .overview-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; margin: 1.25rem 0 0.5rem; }
+  .overview-bar h3 { margin: 0; }
+  .overview-tabs { display: flex; gap: 0.5rem; }
+  .overview-plot { border: 1px solid #d4cebd; border-radius: 4px; padding: 0.5rem; max-width: 1100px; overflow-x: auto; }
+  .overview-plot svg { display: block; width: 100%; min-width: 560px; height: auto; }
+  .ov-net { fill: #2b4c7e; fill-opacity: 0.75; }
+  .ov-ground { fill: none; stroke: #b5651d; stroke-width: 1.4; }
+  .ov-point { cursor: pointer; }
+  .ov-point:hover { stroke: #2a2520; stroke-width: 2.2; }
+</style>
 </head>
 <body class="page-home">
   <div id="preliminary-banner" role="note">
@@ -18,11 +32,30 @@
 
   <nav class="page-nav" aria-label="Site sections">
     <span class="nav-item nav-current" aria-current="page">Home</span>
+    <a class="nav-item" href="topologies.html">Topologies</a>
     <a class="nav-item" href="about.html">About</a>
     <a class="nav-item" href="data.html">Data</a>
   </nav>
 
 <main>
+  <section id="overview">
+    <h2>From lace grounds to every net</h2>
+    <p class="overview-text" id="ov-lead">This atlas looks for flat meshes that get wider when stretched. It has two parts:
+       lace grounds as they are drawn, and every possible net with four struts at each joint, with the joints moved to
+       give the best result.</p>
+    <div class="overview-scroll"><table class="auxetic-table overview-table" id="ov-table"></table></div>
+    <div class="overview-bar">
+      <h3 id="ov-title">Poisson ratio and stiffness</h3>
+      <div class="overview-tabs" role="group" aria-label="What the plot shows">
+        <button type="button" class="page-btn page-current" data-ov="stiffness" aria-pressed="true">Stiffness</button>
+        <button type="button" class="page-btn" data-ov="gap" aria-pressed="false">Vibration</button>
+      </div>
+    </div>
+    <div id="ov-plot" class="overview-plot"><p class="muted">Loading…</p></div>
+    <p class="muted overview-text" id="ov-caption"></p>
+    <p><a href="topologies.html">Browse the nets</a> or <a href="#summary">go to the lace grounds</a>.</p>
+  </section>
+
   <section id="summary">
     <h2>Loading…</h2>
     <div id="atlas-info"></div>
@@ -33,7 +66,7 @@
       <button class="scatter-arrow" id="scatter-prev" type="button" aria-label="Previous scatter view">&lsaquo;</button>
       <div class="scatter-titlebar">
         <h2 id="atlas-scatter-title">Auxeticity vs. stiffness</h2>
-        <span id="atlas-scatter-indicator" class="muted">1 / 6</span>
+        <span id="atlas-scatter-indicator" class="muted">1 / 5</span>
       </div>
       <button class="scatter-arrow" id="scatter-next" type="button" aria-label="Next scatter view">&rsaquo;</button>
     </div>
@@ -134,7 +167,8 @@ function thumbPaths(s) {
 
 
 let CURRENT_SCATTER_VIEW = 0;
-const SCATTER_VIEWS = ['stiffness', 'complexity', 'meanaux', 'directionality', 'thermal', 'humidity'];
+// The humidity view is off until its model is fixed: it only responded through a spring term that has been corrected.
+const SCATTER_VIEWS = ['stiffness', 'complexity', 'meanaux', 'directionality', 'thermal'];
 
 function renderCurrentScatter() {
   const view = SCATTER_VIEWS[CURRENT_SCATTER_VIEW];
@@ -563,7 +597,7 @@ function renderHeaderStats() {
   }
 
   document.querySelector('#summary h2').textContent =
-    `${meta.n_grounds || 0} grounds in the atlas`;
+    `Lace grounds: ${meta.n_grounds || 0} as drawn`;
 
   let html = '';
   html += '<dl class="stats">';
@@ -1863,6 +1897,95 @@ async function init() {
        This page will populate once the deploy workflow has run.</p>`;
   }
 }
+
+// ---- Overview: both sets, scored with the same models ----
+let OVERVIEW = null, OV_VIEW = 'stiffness';
+const minus = (x, k) => x.toFixed(k).replace('-', '\u2212');
+
+function openGroundWhenReady(id) {
+  const cut = id.indexOf('/');
+  if (ATLAS) { openModal(id.slice(0, cut), id.slice(cut + 1)); return; }
+  setTimeout(() => openGroundWhenReady(id), 200);
+}
+
+function renderOverviewTable() {
+  const O = OVERVIEW, row = (name, R, link) => {
+    const v = R.map(r => r.nu_worst).sort((a, b) => a - b), best = R.find(r => r.nu_worst === v[0]);
+    const all = v.filter(x => x < 0).length;
+    return `<tr><th scope="row">${name}</th><td class="num">${R.length}</td><td class="num">${all} (${Math.round(100 * all / R.length)}%)</td>` +
+      `<td class="num">${v.filter(x => x < -0.9).length}</td><td class="num">${minus(v[0], 2)}</td><td>${link(best)}</td></tr>`;
+  };
+  document.getElementById('ov-table').innerHTML =
+    '<thead><tr><th>As printed meshes</th><th class="num">Scored</th><th class="num">Auxetic in every direction</th>' +
+    '<th class="num">ν below −0.9 in every direction</th><th class="num">Best worst-direction ν</th><th>Best one</th></tr></thead><tbody>' +
+    row('Every net, joints tuned', O.nets, b => `<a href="topologies.html#${b.id}">${b.id}</a>`) +
+    row('Lace grounds, as drawn', O.grounds, b => `<code>${b.id}</code>`) + '</tbody>';
+}
+
+function renderOverviewPlot() {
+  const O = OVERVIEW, gap = OV_VIEW === 'gap', W = 900, H = 470, m = { t: 34, r: 20, b: 56, l: 84 };
+  const w = W - m.l - m.r, h = H - m.t - m.b, x0 = -1.05, x1 = 2;
+  const val = r => gap ? r.band_gap : r.E_min, both = O.nets.concat(O.grounds), vs = both.map(val);
+  const lo = gap ? 0 : Math.log10(Math.min(...vs)) - 0.08, hi = gap ? Math.max(...vs) * 1.05 : Math.log10(Math.max(...vs)) + 0.08;
+  const X = v => m.l + (Math.min(v, x1 - 0.02) - x0) / (x1 - x0) * w, Y = v => m.t + h - ((gap ? v : Math.log10(v)) - lo) / (hi - lo) * h;
+  const text = (x, y, t, more = '') => `<text x="${x}" y="${y}" font-size="13" fill="#2a2520" ${more}>${t}</text>`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="Scatter plot of ${both.length} meshes. The table above gives the main numbers.">` +
+    `<rect x="${m.l}" y="${m.t}" width="${w}" height="${h}" fill="#fffaf0" stroke="#2a2520"/>` +
+    `<line x1="${X(0)}" x2="${X(0)}" y1="${m.t}" y2="${m.t + h}" stroke="#aaa" stroke-dasharray="3,3"/>`;
+  for (const t of [-1, -0.5, 0, 0.5, 1, 1.5]) s += `<line x1="${X(t)}" x2="${X(t)}" y1="${m.t + h}" y2="${m.t + h + 4}" stroke="#2a2520"/>` + text(X(t), m.t + h + 19, minus(t, 1), 'text-anchor="middle"');
+  const ticks = gap ? [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8].filter(t => t <= hi) : [0.00001, 0.00003, 0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03].filter(t => Math.log10(t) >= lo && Math.log10(t) <= hi);
+  for (const t of ticks) s += `<line x1="${m.l - 4}" x2="${m.l}" y1="${Y(t)}" y2="${Y(t)}" stroke="#2a2520"/>` + text(m.l - 8, Y(t) + 4, gap ? Math.round(100 * t) + '%' : +(100 * t).toPrecision(1) + '%', 'text-anchor="end"');
+  s += text(m.l + w / 2, H - 12, 'ν in the worst pulling direction (left of the dashed line: auxetic in every direction)', 'text-anchor="middle" font-weight="600"');
+  s += `<text transform="translate(20 ${m.t + h / 2}) rotate(-90)" text-anchor="middle" font-size="13" font-weight="600" fill="#2a2520">${gap ? 'Widest band gap (share of its frequency)' : 'Stiffness in the softest direction'}</text>`;
+  O.grounds.forEach((r, i) => { s += `<circle class="ov-point ov-ground" data-k="g${i}" cx="${X(r.nu_worst).toFixed(1)}" cy="${Y(val(r)).toFixed(1)}" r="3.6"/>`; });
+  O.nets.forEach((r, i) => { const a = X(r.nu_worst), b = Y(val(r)); s += `<path class="ov-point ov-net" data-k="n${i}" d="M${a.toFixed(1)} ${(b - 5).toFixed(1)}l4.6 8.4h-9.2z"/>`; });
+  s += `<path class="ov-net" d="M${m.l + 8} 12l4.6 8.4h-9.2z"/>` + text(m.l + 20, 21, `${O.nets.length} nets, joints tuned`) +
+    `<circle class="ov-ground" cx="${m.l + 220}" cy="17" r="3.6"/>` + text(m.l + 230, 21, `${O.grounds.length} lace grounds, as drawn`) + '</svg>';
+  document.getElementById('ov-plot').innerHTML = s;
+  const off = both.filter(r => r.nu_worst > x1).length;
+  document.getElementById('ov-title').textContent = gap ? 'Poisson ratio and vibration' : 'Poisson ratio and stiffness';
+  document.getElementById('ov-caption').textContent = 'The nets had their joints moved to score well on the horizontal axis; the grounds did not, so the gap between them shows what tuning gains. ' +
+    (gap ? 'A band gap is a range of frequencies that cannot travel through the mesh in its own plane. Computed with a unit mass at each joint and flexible joints (k_ang = 0.01). '
+         : 'Stiffness is a share of the solid material\u2019s, for struts 0.08 times as wide as the joint spacing. ') +
+    `${off} meshes with ν above ${x1} are drawn at the right edge.` +
+    (O.nets_listed > O.nets.length ? ` ${O.nets_listed - O.nets.length} of the ${O.nets_listed} nets are missing: no layout kept to the limits on angles and spacing.` : '');
+}
+
+function initOverview(O) {
+  OVERVIEW = O;
+  document.getElementById('ov-lead').textContent = `This atlas looks for flat meshes that get wider when stretched. It has two parts: ` +
+    `${O.grounds.length} lace grounds as they are drawn, and all ${O.nets_listed} nets with four struts at each joint and up to ${O.listed_up_to_joints} joints per cell, ` +
+    `with the joints moved to give the best result. ${O.nets_in_catalog} of those nets also occur among the grounds.`;
+  renderOverviewTable();
+  renderOverviewPlot();
+  const plot = document.getElementById('ov-plot'), tip = document.getElementById('atlas-scatter-tooltip');
+  const at = e => { const p = e.target.closest('.ov-point'); return p && [p.dataset.k[0] === 'n', O[p.dataset.k[0] === 'n' ? 'nets' : 'grounds'][+p.dataset.k.slice(1)]]; };
+  plot.addEventListener('mousemove', e => {
+    const p = at(e);
+    tip.hidden = !p;
+    if (!p) return;
+    const r = p[1];
+    tip.innerHTML = `<strong>${r.id}</strong><br>${p[0] ? 'net, joints tuned' : 'lace ground, as drawn'}<br>ν ${minus(r.nu_worst, 2)} worst, ${minus(r.nu_best, 2)} best direction<br>` +
+      `stiffness ${(100 * r.E_min).toPrecision(2)}% to ${(100 * r.E_max).toPrecision(2)}% of solid<br>widest band gap ${(100 * r.band_gap).toFixed(0)}%`;
+    tip.style.left = Math.min(e.pageX + 12, document.documentElement.clientWidth - 260) + 'px';
+    tip.style.top = (e.pageY + 12) + 'px';
+  });
+  plot.addEventListener('mouseleave', () => { tip.hidden = true; });
+  plot.addEventListener('click', e => {
+    const p = at(e);
+    if (!p) return;
+    tip.hidden = true;
+    if (p[0]) location.href = 'topologies.html#' + p[1].id; else openGroundWhenReady(p[1].id);
+  });
+  document.querySelectorAll('[data-ov]').forEach(b => b.addEventListener('click', () => {
+    OV_VIEW = b.dataset.ov;
+    document.querySelectorAll('[data-ov]').forEach(o => { o.classList.toggle('page-current', o === b); o.setAttribute('aria-pressed', o === b); });
+    renderOverviewPlot();
+  }));
+}
+
+fetch('overview.json').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }).then(initOverview)
+  .catch(err => { document.getElementById('ov-plot').innerHTML = `<p class="error">Could not load overview.json: ${err.message}</p>`; });
 
 init();
 

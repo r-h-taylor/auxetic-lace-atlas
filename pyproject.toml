@@ -26,7 +26,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "pytest-cov"]
+dev = ["pytest>=7", "pytest-cov", "scipy>=1.10"]
+topology = ["scipy>=1.10"]
 
 [project.scripts]
 auxetic-lace-scrape = "auxetic_lace.scrape_tesselace:main"
@@ -48,6 +49,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "auxetic_lace" = ["py.typed"]
+"auxetic_lace.topology" = ["*.c", "README.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

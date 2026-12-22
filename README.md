@@ -15,6 +15,12 @@ families, drawn from:
 - **Taylor (2026)** — 383 additional grounds from a constructive bobbin
   lace generator and an exhaustive search of full 2×2 and 3×3 cells
 
+A second list goes beyond drawn patterns: **every net with four struts at
+each joint**, up to 8 joints per cell (474 nets, of which 54 occur in the
+catalog), with joint positions tuned for the best Poisson ratio in every
+direction. See `docs/topologies.html` and
+[`src/auxetic_lace/topology`](src/auxetic_lace/topology/README.md).
+
 The catalog is under active development; additional generation methods
 (medial-of-tiling, thread-flow construction) are being explored, and
 the analysis pipeline accepts arbitrary submissions meeting the
@@ -33,7 +39,9 @@ structural criteria (4-regular, planar, periodic, lace-workable).
 │   ├── render_lace_*.py           # Pair-diagram and deformed-overlay renderers
 │   ├── scrape_tesselace.py        # Catalog scraper
 │   ├── canonical/                 # Canonical labeling for graph isomorphism
+│   ├── topology/                  # Every 4-strut net, joint tuning, large stretch
 │   └── contrib/                   # User contribution pipeline
+├── build_topologies.py            # Rebuild docs/topologies.* and overview.json
 ├── submissions/                   # Community-contributed graphs (PR target)
 ├── submission_examples/           # Sample submission JSONs
 ├── tests/                         # Unit tests

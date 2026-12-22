@@ -17,6 +17,7 @@
 </header>
   <nav class="page-nav" aria-label="Site sections">
     <a class="nav-item" href="index.html">Home</a>
+    <a class="nav-item" href="topologies.html">Topologies</a>
     <a class="nav-item" href="about.html">About</a>
     <span class="nav-item nav-current" aria-current="page">Data</span>
   </nav>
@@ -43,6 +44,10 @@ for g in atlas['grounds']:
     <p>For users who prefer a flat tabular form, a companion
        <a href="atlas_features.csv"><code>atlas_features.csv</code></a> with
        one row per ground is provided alongside the JSON.</p>
+    <p>The <a href="topologies.html">topologies</a> are in a separate file,
+       <a href="topologies.json"><code>topologies.json</code></a>, with a short
+       table in <a href="topologies.csv"><code>topologies.csv</code></a>.
+       Their fields are <a href="#topology-fields">listed below</a>.</p>
     <p>See the <a href="#data-dictionary">data dictionary</a> below for
        field meanings and units.</p>
   </section>
@@ -183,6 +188,8 @@ for g in atlas['grounds']:
     </table>
 
     <h3>Humidity / swelling response (<code>g['humidity']</code>)</h3>
+    <p><strong>Under revision.</strong> These values depend on a spring term that has since been corrected; with the
+       corrected springs the modeled swelling gives no response. Do not rely on them.</p>
     <p>Macroscopic strain ε per unit perpendicular swelling δ on each strut
        (fiber-grain model: water swells perpendicular to strut axis, not along it).</p>
     <table class="data-dict">
@@ -196,6 +203,32 @@ for g in atlas['grounds']:
         <tr><td><code>eta_pore</code></td><td>float</td><td>Fractional pore-area change per unit δ. Negative = pores close when wet.</td></tr>
       </tbody>
     </table>
+
+    <h3 id="topology-fields">Topologies (<code>topologies.json</code>)</h3>
+    <p>One entry in <code>nets</code> for each net with up to 8 joints per cell.
+       Lengths are in units of the joint spacing, the square root of the cell
+       area per joint.</p>
+    <table class="data-dict">
+      <thead><tr><th>Field</th><th>Type</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>id</code></td><td>str</td><td>Number of joints and position in the list, e.g. <code>T6_026</code></td></tr>
+        <tr><td><code>faces</code></td><td>list[int]</td><td>Number of sides of each hole in the cell</td></tr>
+        <tr><td><code>code</code>, <code>shifts</code></td><td>str</td><td>The connections. Joint <em>v</em> owns ends 4<em>v</em> to 4<em>v</em>+3 in counterclockwise order; <code>code</code> gives the partner of each end and <code>shifts</code> the cell it lies in. Equal codes mean equal topology.</td></tr>
+        <tr><td><code>atlas_grounds</code></td><td>list[str]</td><td>Grounds in <code>atlas.json</code> with the same connections</td></tr>
+        <tr><td><code>self_joined</code></td><td>bool</td><td>A joint is joined straight to its own copy in another cell, which rules out &nu; = &minus;1</td></tr>
+        <tr><td><code>exact_nu_minus_1</code></td><td>str</td><td><code>yes</code>, <code>impossible</code>, or <code>not found</code> (searched without success, not a proof)</td></tr>
+        <tr><td><code>layouts.thread</code>, <code>layouts.thread_30</code></td><td>dict</td><td>Joint positions tuned in the spring model at k<sub>ang</sub> = 0.01, with angles of at least 15&deg; or 30&deg;</td></tr>
+        <tr><td><code>layouts.printed</code></td><td>dict</td><td>Joint positions tuned for fused struts 0.08 joint spacings wide, with stretching, shear and bending. Angles are at least 30&deg;.</td></tr>
+        <tr><td><code>nu_worst</code>, <code>nu_best</code></td><td>float</td><td>Highest and lowest &nu; over pulling directions (small strain)</td></tr>
+        <tr><td><code>E_min</code>, <code>E_max</code></td><td>float</td><td>Lowest and highest stiffness over pulling directions, as a share of the solid material's modulus (printed layouts)</td></tr>
+        <tr><td><code>solid</code></td><td>float</td><td>Share of the area covered by struts, without correcting for overlap at the joints</td></tr>
+        <tr><td><code>wave_slowest</code>, <code>wave_fastest</code>, <code>band_gap</code></td><td>float</td><td>In-plane vibration in the spring model at k<sub>ang</sub> = 0.01 with a unit mass at each joint: long-wave speeds, and the widest complete band gap divided by its centre frequency</td></tr>
+        <tr><td><code>closes_by</code>, <code>opens_by</code></td><td>float</td><td>Usable stretch either way, with rigid struts and flexing joints. It ends when &nu; rises above &minus;0.8, struts come within 0.12, or an angle falls below 12&deg;. Values below about 0.025 are not resolved. Given only where &nu; is below &minus;0.9.</td></tr>
+        <tr><td><code>states</code></td><td>list[dict]</td><td>Joint positions and cell at steps through that stretch</td></tr>
+      </tbody>
+    </table>
+    <p><a href="overview.json"><code>overview.json</code></a> holds the values behind the plot on the home page: the
+       tuned nets and all catalog grounds as drawn, both scored with the same fused-strut and vibration models.</p>
   </section>
 
 </main>

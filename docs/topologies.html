@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Topologies — Periodic Graph Metamaterials Atlas</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .page-topologies main { max-width: min(2400px, 95vw); }
+  .topo-intro { max-width: 75ch; }
+  .topo-counts { width: auto !important; }
+  .topo-scroll { overflow-x: auto; }
+  .topo-svg { display: block; width: 100%; aspect-ratio: 1; background: #fffaf0; }
+  .topo-svg .strut { fill: none; stroke: #2b4c7e; stroke-linecap: round; }
+  .topo-svg .cell { fill: #e9a23b; fill-opacity: 0.35; }
+  .topo-card { font: inherit; text-align: inherit; }
+  .topo-card:focus-visible { outline: 3px solid #6a4c93; outline-offset: 2px; }
+  .topo-new { font-size: 0.78rem; border: 1px solid #6a4c93; color: #6a4c93; border-radius: 3px; padding: 0 0.35em; margin-left: 0.35em; }
+  .topo-detail { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.5rem; }
+  .topo-slider { display: flex; gap: 0.75rem; align-items: center; margin: 0.75rem 0; }
+  .topo-slider input { flex: 1; min-width: 0; }
+  .topo-slider output { min-width: 7.5em; text-align: right; font-variant-numeric: tabular-nums; }
+  .topo-detail table { font-size: 0.9rem; }
+  @media (max-width: 760px) { .topo-detail { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body class="page-topologies">
+  <div id="preliminary-banner" role="note">
+    <strong>Preprint in preparation.</strong>
+    Please do not cite or redistribute without permission.
+  </div>
+<header>
+  <h1>Periodic Graph Metamaterials Atlas</h1>
+  <p class="tagline">Mechanical and dynamical screening of textile metamaterials</p>
+</header>
+  <nav class="page-nav" aria-label="Site sections">
+    <a class="nav-item" href="index.html">Home</a>
+    <span class="nav-item nav-current" aria-current="page">Topologies</span>
+    <a class="nav-item" href="about.html">About</a>
+    <a class="nav-item" href="data.html">Data</a>
+  </nav>
+
+<main>
+  <section class="topo-intro">
+    <h2>Every net with four struts at each joint</h2>
+    <p>The <a href="index.html">catalog of grounds</a> lists drawn patterns. This page starts one step earlier: it
+       lists every way to connect the joints, then moves the joints to give the best Poisson ratio. Each net appears
+       once, whatever its cell, shear, rotation or mirror image.</p>
+    <p>Nets are scored by &nu; in their <em>worst</em> pulling direction, so a score near &minus;1 means the mesh widens
+       almost as much as it is stretched, whichever way it is pulled.</p>
+  </section>
+
+  <section>
+    <h3>How many there are</h3>
+    <div class="topo-scroll"><table class="auxetic-table topo-counts" id="topo-counts"></table></div>
+    <p class="muted" id="topo-counts-note"></p>
+  </section>
+
+  <section>
+    <h3 id="topo-list-title">Nets with up to 8 joints per cell</h3>
+    <div class="catalog-controls">
+      <select id="t-model" aria-label="Joint model">
+        <option value="printed">printed mesh, fused joints</option>
+        <option value="thread">thread, flexible joints</option>
+      </select>
+      <select id="t-sort" aria-label="Sort">
+        <option value="nu">sort: best worst-direction &nu;</option>
+        <option value="range">sort: widest stretch (printed)</option>
+        <option value="id">sort: number of joints</option>
+      </select>
+      <select id="t-size" aria-label="Joints per cell"><option value="0">any size</option></select>
+      <label class="catalog-toggle"><input type="checkbox" id="t-new"> not in the ground catalog</label>
+      <span id="t-count" class="muted" aria-live="polite"></span>
+    </div>
+    <p class="muted" id="t-model-note"></p>
+    <div id="ground-grid"></div>
+    <nav class="catalog-pagination" id="t-pages" aria-label="Pages"></nav>
+  </section>
+</main>
+
+<div class="modal-overlay" id="t-modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="t-title">
+    <button class="modal-close" id="t-close" type="button" aria-label="Close">&times;</button>
+    <h2 id="t-title"></h2>
+    <div class="topo-detail">
+      <div>
+        <div id="t-draw"></div>
+        <div class="topo-slider" id="t-slider">
+          <label for="t-range">Stretch</label>
+          <input type="range" id="t-range" min="0" step="1">
+          <output id="t-out" for="t-range"></output>
+        </div>
+        <p class="muted" id="t-slider-note">Ideal motion: struts keep their length and all flexing is at the joints.</p>
+      </div>
+      <div id="t-info"></div>
+    </div>
+  </div>
+</div>
+
+<footer>
+    <p class="author-line">
+      The Periodic Graph Metamaterials Atlas is a project led by
+      <a href="https://scholar.google.com/citations?user=N6dbY7QAAAAJ&hl=en"
+         target="_blank" rel="noopener">Richard Taylor</a>.
+    </p>
+  <p>Bobbin lace ground topologies courtesy of
+    <a href="https://d-bl.github.io/tesselace-to-gf/">TesseLace</a>
+    by <a href="https://dspace.library.uvic.ca/items/867c403c-4f45-4c54-89d1-1c8d138dfe92">Veronika Irvine</a>,
+    licensed CC-BY 4.0.
+  </p>
+  <p>Code under MIT license. Atlas data CC-BY 4.0.</p>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const PER_PAGE = 24;
+let DATA = null, PAGE = 1, OPEN = null, OPENER = null;
+const num = (x, k = 3) => x.toFixed(k).replace('-', '\u2212');
+const small = x => x < 0.025 ? 'under 2.5%' : (100 * x).toFixed(0) + '%';
+const pct = x => (x > 0 ? '+' : x < 0 ? '\u2212' : '') + Math.abs(100 * x).toFixed(0) + '%';
+
+// struts as [joint i, joint j, cell shift]
+function struts(net) {
+  if (net._struts) return net._struts;
+  const a = net.code.split(' ')[1].split(',').map(Number);
+  const h = net.shifts.split(',').map(s => s.split(':').map(Number));
+  net._struts = [];
+  a.forEach((b, d) => { if (d < b) net._struts.push([d >> 2, b >> 2, h[d]]); });
+  return net._struts;
+}
+
+function drawing(net, lay, half, width) {
+  const [A, B] = lay.cell, n = lay.pins.length, det = A[0] * B[1] - A[1] * B[0];
+  const c = lay.pins.reduce((s, p) => [s[0] + p[0] / n, s[1] + p[1] / n], [0, 0]);
+  const near = half + 0.2;
+  let path = '';
+  for (const [i, j, h] of struts(net)) {
+    const p = [lay.pins[i][0] - c[0], lay.pins[i][1] - c[1]];
+    const d = [lay.pins[j][0] - lay.pins[i][0] + h[0] * A[0] + h[1] * B[0], lay.pins[j][1] - lay.pins[i][1] + h[0] * A[1] + h[1] * B[1]];
+    const reach = half * 1.5 + Math.hypot(...p) + Math.hypot(...d);
+    const U = Math.ceil(reach * Math.hypot(...B) / Math.abs(det)), V = Math.ceil(reach * Math.hypot(...A) / Math.abs(det));
+    for (let u = -U; u <= U; u++) for (let v = -V; v <= V; v++) {
+      const x = p[0] + u * A[0] + v * B[0], y = p[1] + u * A[1] + v * B[1], X = x + d[0], Y = y + d[1];
+      if (Math.max(x, X) < -near || Math.min(x, X) > near || Math.max(y, Y) < -near || Math.min(y, Y) > near) continue;
+      path += `M${x.toFixed(3)} ${(-y).toFixed(3)}L${X.toFixed(3)} ${(-Y).toFixed(3)}`;
+    }
+  }
+  const corner = (s, t) => `${((s * A[0] + t * B[0]) / 2).toFixed(3)},${(-(s * A[1] + t * B[1]) / 2).toFixed(3)}`;
+  return `<svg class="topo-svg" viewBox="${-half} ${-half} ${2 * half} ${2 * half}" role="img" aria-label="Drawing of net ${net.id}">` +
+    `<polygon class="cell" points="${corner(-1, -1)} ${corner(1, -1)} ${corner(1, 1)} ${corner(-1, 1)}"/>` +
+    `<path class="strut" stroke-width="${width}" d="${path}"/></svg>`;
+}
+
+const layoutOf = (net, model) => model === 'printed' ? net.layouts.printed : (net.layouts.thread_30 || net.layouts.thread);
+const rangeOf = lay => lay.states ? (1 + lay.opens_by) / (1 - lay.closes_by) - 1 : -1;
+
+function selection() {
+  const model = $('t-model').value, size = +$('t-size').value, sort = $('t-sort').value;
+  const list = DATA.nets.filter(r => layoutOf(r, model) && (!size || r.joints === size) && (!$('t-new').checked || !r.atlas_grounds.length));
+  if (sort === 'nu') list.sort((a, b) => layoutOf(a, model).nu_worst - layoutOf(b, model).nu_worst);
+  if (sort === 'range') list.sort((a, b) => rangeOf(b.layouts.printed) - rangeOf(a.layouts.printed));
+  return { list, model };
+}
+
+function render() {
+  $('t-sort').querySelector('[value=range]').disabled = $('t-model').value !== 'printed';
+  if ($('t-model').value !== 'printed' && $('t-sort').value === 'range') $('t-sort').value = 'nu';
+  const { list, model } = selection(), pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
+  PAGE = Math.min(PAGE, pages);
+  const m = DATA.metadata;
+  $('t-count').textContent = `${list.length} net${list.length === 1 ? '' : 's'}`;
+  $('t-model-note').textContent = model === 'printed'
+    ? `Struts ${m.strut_width} times as wide as the joint spacing, for example 0.8 mm at 10 mm, with angles of at least 30°. The stretch range is given for nets below −0.9.`
+    : `Joint stiffness k_ang = ${m.k_ang}. Angles are at least 30°, or 15° for the few nets with no such layout.`;
+  $('ground-grid').innerHTML = list.slice((PAGE - 1) * PER_PAGE, PAGE * PER_PAGE).map(r => {
+    const y = layoutOf(r, model);
+    return `<figure class="catalog-item topo-card" tabindex="0" role="button" data-id="${r.id}">${drawing(r, y, 3.3, 0.08)}` +
+      `<figcaption><strong>${r.id}</strong>${r.atlas_grounds.length ? '' : '<span class="topo-new">not in catalog</span>'}` +
+      `<div>ν ${num(y.nu_worst)} worst, ${num(y.nu_best)} best direction</div>` +
+      (model === 'printed' && y.states ? `<div class="meta">closes ${small(y.closes_by)}, opens ${small(y.opens_by)}</div>` : '') +
+      '</figcaption></figure>';
+  }).join('');
+  $('t-pages').innerHTML = pages === 1 ? '' : Array.from({ length: pages }, (_, i) =>
+    `<button type="button" class="page-btn${i + 1 === PAGE ? ' page-current' : ''}"${i + 1 === PAGE ? ' aria-current="page"' : ''} data-page="${i + 1}">${i + 1}</button>`).join('');
+}
+
+function showState(k) {
+  const y = OPEN.net.layouts.printed, s = y.states[k];
+  $('t-draw').innerHTML = drawing(OPEN.net, s, OPEN.half, DATA.metadata.strut_width);
+  $('t-out').textContent = Math.abs(s.stretch) < 1e-6 ? 'as printed' : pct(s.stretch);
+}
+
+function openNet(id, from) {
+  const r = DATA.nets.find(x => x.id === id);
+  if (!r) return;
+  const y = r.layouts.printed, first = y || layoutOf(r, 'thread') || r.layouts.even;
+  OPEN = { net: r, half: 4 };
+  OPENER = from || OPENER;
+  $('t-title').textContent = r.id;
+  const moves = !!(y && y.states);
+  $('t-slider').hidden = $('t-slider-note').hidden = !moves;
+  $('t-slider').style.display = moves ? '' : 'none';
+  if (moves) {
+    $('t-range').max = y.states.length - 1;
+    $('t-range').value = y.states.findIndex(s => Math.abs(s.stretch) < 1e-6);
+    showState(+$('t-range').value);
+  } else $('t-draw').innerHTML = drawing(r, first, OPEN.half, 0.06);
+  const exact = { yes: 'yes, positions found', impossible: 'no: a joint is joined to its own copy in the next cell', 'not found': 'not found, not ruled out' }[r.exact_nu_minus_1];
+  const row = (name, v) => v ? `<tr><td>${name}</td><td class="num">${num(v.nu_worst)}</td><td class="num">${num(v.nu_best)}</td><td class="num">${v.min_angle_deg.toFixed(0)}°</td></tr>` : '';
+  $('t-info').innerHTML =
+    `<table class="auxetic-table"><thead><tr><th>Tuned as</th><th class="num">worst ν</th><th class="num">best ν</th><th class="num">min. angle</th></tr></thead><tbody>` +
+    row('printed mesh', y) + row('thread, 30° rule', r.layouts.thread_30) + row('thread, 15° rule', r.layouts.thread) + '</tbody></table>' +
+    '<dl class="stats">' +
+    `<dt>Joints per cell</dt><dd>${r.joints}</dd><dt>Hole shapes (sides)</dt><dd>${r.faces.join(', ')}</dd>` +
+    (y ? `<dt>Stiffness</dt><dd>${(100 * y.E_min).toPrecision(2)}% to ${(100 * y.E_max).toPrecision(2)}% of the solid material, by direction</dd><dt>Widest band gap</dt><dd>${(100 * y.band_gap).toFixed(0)}% of its frequency</dd>` : '') +
+    (moves ? `<dt>Usable stretch</dt><dd>closes by ${small(y.closes_by)}, opens by ${small(y.opens_by)}</dd>` : '') +
+    `<dt>Exactly −1 with free joints</dt><dd>${exact}</dd>` +
+    `<dt>In the ground catalog</dt><dd>${r.atlas_grounds.length ? r.atlas_grounds.slice(0, 8).join(', ') + (r.atlas_grounds.length > 8 ? ` and ${r.atlas_grounds.length - 8} more` : '') + ' (same connections, other joint positions)' : 'no'}</dd></dl>` +
+    `<p><a id="t-json" download="${r.id}.json">Download joint positions (JSON)</a></p>`;
+  const { _struts, ...plain } = r;
+  $('t-json').href = 'data:application/json,' + encodeURIComponent(JSON.stringify(plain, null, 1));
+  $('t-modal').hidden = false;
+  document.body.classList.add('modal-open');
+  history.replaceState(null, '', '#' + r.id);
+  $('t-close').focus();
+}
+
+function closeNet() {
+  $('t-modal').hidden = true;
+  document.body.classList.remove('modal-open');
+  history.replaceState(null, '', location.pathname + location.search);
+  if (OPENER && OPENER.isConnected) OPENER.focus();
+}
+
+function renderCounts() {
+  const c = DATA.counts, line = (t, k) => `<tr><th scope="row">${t}</th>${c.map(x => `<td class="num">${x[k].toLocaleString('en-US')}</td>`).join('')}</tr>`;
+  $('topo-counts').innerHTML = `<thead><tr><th>Joints per cell</th>${c.map(x => `<th class="num">${x.joints}</th>`).join('')}</tr></thead><tbody>` +
+    line('Distinct nets', 'nets') + line('of which in the ground catalog', 'in_atlas') + line('Laces they can be worked as', 'laces') + '</tbody>';
+  const m = DATA.metadata;
+  $('topo-counts-note').textContent = `The ${m.atlas_grounds} catalog grounds have ${m.atlas_topologies} distinct topologies, some with more joints than listed here. ` +
+    'Every net counted here can be worked as lace. Laces also count thread paths and directions, so one net gives many, and a lace can take a larger cell than its net.';
+}
+
+fetch('topologies.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+  DATA = d;
+  renderCounts();
+  [...new Set(d.nets.map(r => r.joints))].forEach(n => $('t-size').add(new Option(`${n} joint${n === 1 ? '' : 's'}`, n)));
+  ['t-model', 't-sort', 't-size', 't-new'].forEach(id => $(id).addEventListener('change', () => { PAGE = 1; render(); }));
+  const card = e => e.target.closest('.topo-card');
+  $('ground-grid').addEventListener('click', e => card(e) && openNet(card(e).dataset.id, card(e)));
+  $('ground-grid').addEventListener('keydown', e => { if (card(e) && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openNet(card(e).dataset.id, card(e)); } });
+  $('t-pages').addEventListener('click', e => { if (e.target.dataset.page) { PAGE = +e.target.dataset.page; render(); $('topo-list-title').scrollIntoView(); } });
+  $('t-range').addEventListener('input', e => showState(+e.target.value));
+  $('t-close').addEventListener('click', closeNet);
+  $('t-modal').addEventListener('click', e => { if (e.target === $('t-modal')) closeNet(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('t-modal').hidden) closeNet(); });
+  render();
+  if (location.hash.length > 1) openNet(decodeURIComponent(location.hash.slice(1)));
+}).catch(err => { $('ground-grid').innerHTML = `<p class="error">Could not load topologies.json (${err.message}).</p>`; });
+</script>
+</body>
+</html>
